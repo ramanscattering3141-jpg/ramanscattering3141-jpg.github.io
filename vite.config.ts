@@ -35,13 +35,14 @@ export default defineConfig({
   build: {
     chunkSizeWarningLimit: 6000,
     target: 'es2022',
-    // Independent apps: the flight simulator (/), the ECG lab (/ecg/), the renal lab (/renal/) and the chess book reader (/chess/).
+    // Independent apps: the flight simulator (/), the ECG lab (/ecg/), the renal lab (/renal/), the chess book reader (/chess/) and PressorLab (/pressor/).
     rolldownOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
         ecg: resolve(import.meta.dirname, 'ecg/index.html'),
         renal: resolve(import.meta.dirname, 'renal/index.html'),
         chess: resolve(import.meta.dirname, 'chess/index.html'),
+        pressor: resolve(import.meta.dirname, 'pressor/index.html'),
       },
     },
   },

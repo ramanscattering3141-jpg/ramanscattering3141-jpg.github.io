@@ -119,6 +119,18 @@ Upload chess books in PDF and get playable, searchable games. It reads notation 
 
 Docs: `chess/ARCHITECTURE.md` (design, and why there is no server), `chess/TESTING.md`, `chess/TODO.md`, `chess/DEVELOPMENT_LOG.md`. Tests: `npx vitest run tests/chess`; browser end-to-end check: build, `npx vite preview --port 4190`, then `node tools/chess-e2e.mjs http://localhost:4190/`. The chess app includes GPL-3.0 components (Stockfish, Chessground) and is distributed under GPL-3.0; see the in-app About page.
 
+# PressorLab (`/pressor/`)
+
+**Open:** https://ramanscattering3141-jpg.github.io/pressor/ (after deployment) · locally `npm run dev` → http://localhost:5173/pressor/
+
+An interactive cardiovascular pharmacology and haemodynamic simulator: titrate norepinephrine, epinephrine, dobutamine, milrinone, vasopressin or phenylephrine into a simulated patient, watch the circulation respond on a live monitor, and read the receptor mechanism behind every change.
+
+> Educational simulator. The patient is a simplified mathematical model; its numbers are not validated clinical predictions and must not be used to guide treatment. Not a medical device.
+
+No drug has a blood-pressure effect of its own. Each one is a vector of receptor dose–response curves acting through one coupling table on a lumped circulation — venous return from mean systemic filling pressure, two time-varying-elastance ventricles with separate afterloads, ventricular interdependence, a baroreflex and oxygen transport — so the haemodynamic answer is calculated, and the same drug behaves differently in a different patient. The explanation engine reads its directions off the model's own numbers and never asserts a change the model did not produce. Five scenarios (septic, cardiogenic, right ventricular, haemorrhagic and mixed shock), a prediction-before-titration exercise, a side-by-side medication comparison, 43 PubMed-verified references with trial cards and quoted guideline recommendations, and a page listing every constant in the model with how well established it is.
+
+Docs: `pressor/README.md`. Tests: `npx vitest run tests/pressor`; browser crawl: `node tools/pressor-smoke.mjs`.
+
 ## Development
 
 ```bash
@@ -126,6 +138,7 @@ npm install
 npm run dev            # http://localhost:5173
 npm test               # physics / autopilot / full-flight tests + ECG engine/content tests
 npx vitest run tests/ecg   # ECG tests only (fast)
+npx vitest run tests/pressor   # PressorLab engine, dosing, drug and content tests
 npm run build          # production build in dist/
 npm run data:airports  # refresh airport data from OurAirports
 npm run data:geo       # refresh Natural Earth overlays
