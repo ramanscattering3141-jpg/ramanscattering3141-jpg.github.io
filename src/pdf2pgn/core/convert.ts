@@ -4,6 +4,7 @@ import { START, fromFen, legal, placement, plausible, play, san, toFen, type Mv,
 import { dropCoordinates, pageLines, stripFurniture, type Line, type PageText } from './layout';
 import { buildStream, lex, matchMove, type MoveTok, type Tok } from './lexer';
 import { Glyphs, detectLang, nearMisses, readings } from './notation';
+import { fuzzyReadings } from './fuzzy';
 import { meta, parseName, parsePair, type Header } from './headers';
 
 export interface Node {
@@ -17,6 +18,8 @@ export interface Game {
   /** Printed diagrams found in this game, and how many match a position reached in it. */
   diagrams: number; diagramsMatched: number;
   complete: boolean;
+  /** Read with allowance for damaged print. */
+  repaired?: boolean;
 }
 export interface Skipped { page: number; title: string; reason: string }
 export interface Conversion { games: Game[]; skipped: Skipped[]; pages: number; emptyPages: number[]; language: string; descriptive: boolean }
@@ -29,16 +32,18 @@ function newNode(parent: Node | null, pos: Pos, ply: number, s: string, main: bo
 const join = (a: string, b: string) => { const t = b.replace(/\s+/g, ' ').trim(); return !t ? a : a ? `${a} ${t}` : t; };
 
 // ---------- one game ----------
+type Change = { at: number; font: string } | null;
 class Builder {
   root: Node; tip: Node; cur: Node;
   stack: Node[] = [];
   buf: Array<{ s: string; para: boolean }> = [];
   issues: Issue[] = []; result = ''; stopped = false; unplaced = 0; varMoves = 0;
-  styled: boolean; mainFont: string;
+  styled: boolean; mainFont: string; change: Change;
   diagrams: string[] = [];
   dead = false; // the variation being read could not be placed; its remaining moves stay text
 
-  constructor(readonly toks: Tok[], pos: Pos, startPly: number, readonly ls: Line[], readonly g: Glyphs, first: number) {
+  constructor(readonly toks: Tok[], pos: Pos, startPly: number, readonly ls: Line[], readonly g: Glyphs, first: number, change: Change = null) {
+    this.change = change;
     this.root = this.tip = this.cur = newNode(null, pos, startPly - 1, '', true, 0);
     const moves = toks.slice(first).filter((t): t is MoveTok => t.k === 'move');
     this.mainFont = moves[0]?.font ?? '';
@@ -51,7 +56,9 @@ class Builder {
   }
 
   page(t: { line: number }) { return this.ls[t.line].page; }
-  isMain(t: MoveTok, depth: number) { return depth === 0 && (!this.styled || t.font === this.mainFont); }
+  isMain(t: MoveTok, depth: number) { return depth === 0 && (!this.styled || t.font === this.fontAt(t)); }
+  /** Font of the game itself; some books change it part-way (opening in plain type, the rest in bold). */
+  fontAt(t: { at: number }) { return this.change && t.at >= this.change.at ? this.change.font : this.mainFont; }
 
   /** Main-line tokens expected after token i, in order, for look-ahead. */
   future(i: number, ply: number, max = 8): MoveTok[] {
@@ -79,25 +86,40 @@ class Builder {
       if (depth) continue;
       if (t.k === 'para') { if (this.toks[j - 1].k !== 'move' || this.styled) continue; break; }
       if (t.k !== 'move') continue;
-      if (t.font !== font && this.styled) { if (t.font === this.mainFont) break; continue; }
+      if (t.font !== font && this.styled) { if (t.font === this.fontAt(t)) break; continue; }
       const p = t.num === null ? (t.chained ? want : -1) : plyOf(t.num, t.black);
       if (p !== want) { if (p >= 0) break; continue; }
       out.push(t); want++;
     }
     return out;
   }
-  depthOf(pos: Pos, f: MoveTok[], k = 0): number {
-    if (k >= f.length) return k;
-    let best = k;
-    for (const m of readings(pos, f[k].m, this.g).slice(0, 5)) {
-      best = Math.max(best, this.depthOf(play(pos, m), f, k + 1));
-      if (best >= f.length) break;
+  /** How many of these moves can be played from here (minus a little for each doubtful reading). */
+  depthOf(pos: Pos, f: MoveTok[]): number {
+    let beam: Array<{ pos: Pos; c: number }> = [{ pos, c: 0 }], best = 0;
+    for (let k = 0; k < f.length; k++) {
+      const next: typeof beam = [], m = f[k].m;
+      for (const b of beam) {
+        if (m.fuzzy) for (const x of fuzzyReadings(b.pos, m.fuzzy, this.g, 3)) next.push({ pos: play(b.pos, x.mv), c: b.c + x.cost });
+        else for (const x of readings(b.pos, m, this.g).slice(0, 5)) next.push({ pos: play(b.pos, x), c: b.c });
+      }
+      if (!next.length) break;
+      if (next.length > 1) next.sort((x, y) => x.c - y.c);
+      beam = next.slice(0, 16);
+      best = k + 1 - beam[0].c * 0.4;
     }
     return best;
   }
   /** Choose between readings by how far the following moves can be played. */
-  pick(pos: Pos, c: Mv[], f: MoveTok[]): { mv: Mv; score: number; margin: number } | null {
+  pick(pos: Pos, c: Mv[], f: MoveTok[], t?: MoveTok): { mv: Mv; score: number; margin: number } | null {
     if (!c.length) return null;
+    if (t?.m.fuzzy) {
+      const found = fuzzyReadings(pos, t.m.fuzzy, this.g);
+      if (found[0].cost < 0.2 && (!found[1] || found[1].cost > found[0].cost + 0.6)) return { mv: found[0].mv, score: 0, margin: 9 };
+      const all = found.map((x) => ({ mv: x.mv, cost: x.cost, score: this.depthOf(play(pos, x.mv), f) - x.cost })).sort((a, b) => b.score - a.score);
+      // A poor match needs the next moves to back it up.
+      if (all[0].cost > 0.45 && all[0].score + all[0].cost < Math.min(1.5, f.length * 0.6)) return null;
+      return { mv: all[0].mv, score: all[0].score, margin: all[1] ? all[0].score - all[1].score : 99 };
+    }
     if (c.length === 1) return { mv: c[0], score: -1, margin: 99 };
     const s = c.map((mv) => ({ mv, score: this.depthOf(play(pos, mv), f) })).sort((a, b) => b.score - a.score);
     return { ...s[0], margin: s[0].score - s[1].score };
@@ -105,6 +127,7 @@ class Builder {
 
   add(parent: Node, mv: Mv, main: boolean, t: MoveTok): Node {
     const s = san(parent.pos, mv);
+    if (t.m.fuzzy && mv.piece > 1 && !mv.castle && !/^[KQRBNa-h]/.test(t.m.fuzzy)) this.g.vote(t.m.fuzzy[0], mv.piece, 1);
     if (t.m.glyph && !this.g.get(t.m.glyph)) {
       // Learn an unknown piece mark only where a single kind of piece can make the move.
       const kinds = new Set(readings(parent.pos, t.m, this.g).map((x) => x.piece));
@@ -164,8 +187,8 @@ class Builder {
   mainPlay(i: number, t: MoveTok): boolean {
     const want = this.tip.ply + 1, pos = this.tip.pos;
     const c = readings(pos, t.m, this.g), f = this.future(i, want);
-    let p = this.pick(pos, c, f);
-    if (p && c.length > 1 && p.margin === 0) this.note('ambiguous', t, `"${t.raw}" can mean ${c.length} different moves; the first was taken`);
+    let p = this.pick(pos, c, f, t);
+    if (p && c.length > 1 && p.margin < (t.m.fuzzy ? 0.3 : 0.001)) this.note('ambiguous', t, `"${t.raw}" can mean ${c.length} different moves; the first was taken`);
     if (!p) {
       const near = nearMisses(pos, t.m, this.g);
       const q = near.length ? this.pick(pos, near, f) : null;
@@ -202,12 +225,22 @@ class Builder {
       }
     }
     if (ply === this.tip.ply + 2 && f.length >= 4) {
-      const ok = legal(this.tip.pos).filter((m) => { const p = play(this.tip.pos, m); return readings(p, t.m, this.g).some((x) => this.depthOf(play(p, x), f) === f.length); });
+      const ok = legal(this.tip.pos).filter((m) => { const p = play(this.tip.pos, m); return readings(p, t.m, this.g).some((x) => this.depthOf(play(p, x), f) > f.length - 0.8); });
       if (ok.length === 1) {
         const s = san(this.tip.pos, ok[0]);
         this.note('inferred', t, `a move is missing before "${t.raw}"; ${s} is the only move that fits the next ${f.length}`);
         const n = newNode(this.tip, play(this.tip.pos, ok[0]), this.tip.ply + 1, s, true, this.page(t), ok[0]);
         this.tip.children.unshift(n); this.settle(n, true); this.tip = this.cur = n;
+        return this.mainPlay(i, t);
+      }
+    }
+    if (ply === this.tip.ply + 3 && f.length >= 6 && !t.m.fuzzy) {
+      const fit: Mv[][] = [];
+      for (const m of legal(this.tip.pos)) { const p = play(this.tip.pos, m); for (const n of legal(p)) { const q = play(p, n); if (fit.length < 2 && readings(q, t.m, this.g).some((x) => this.depthOf(play(q, x), f) > f.length - 0.8)) fit.push([m, n]); } }
+      if (fit.length === 1) {
+        const names: string[] = [];
+        for (const m of fit[0]) { const s = san(this.tip.pos, m); names.push(s); const n = newNode(this.tip, play(this.tip.pos, m), this.tip.ply + 1, s, true, this.page(t), m); this.tip.children.unshift(n); this.settle(n, true); this.tip = this.cur = n; }
+        this.note('inferred', t, `two moves are missing before "${t.raw}"; ${names.join(' ')} are the only ones that fit the next ${f.length}`);
         return this.mainPlay(i, t);
       }
     }
@@ -220,7 +253,7 @@ class Builder {
     if (!(b.endsWith(a) || b.startsWith(a) || (a.length === b.length && [...a].filter((c, k) => c !== b[k]).length === 1 && this.styled))) return false;
     const f = this.future(i, next);
     if (f.length < 3) return false;
-    if (!readings(this.tip.pos, t.m, this.g).some((m) => this.depthOf(play(this.tip.pos, m), f) === f.length)) return false;
+    if (!readings(this.tip.pos, t.m, this.g).some((m) => this.depthOf(play(this.tip.pos, m), f) > f.length - 0.8)) return false;
     if (!this.mainPlay(i, t)) return false;
     this.note('repaired', t, `move number printed as ${t.num}, read as ${b}`, next);
     return true;
@@ -241,7 +274,7 @@ class Builder {
     let best: { n: Node; mv: Mv; s: number } | null = null;
     cands.forEach((n, k) => {
       for (const mv of readings(n.pos, t.m, this.g)) {
-        const s = this.depthOf(play(n.pos, mv), f) - k * 0.01;
+        const s = this.depthOf(play(n.pos, mv), f) - k * 0.01 - (t.m.fuzzy ? (fuzzyReadings(n.pos, t.m.fuzzy, this.g).find((x) => x.mv === mv)?.cost ?? 0) : 0);
         if (!best || s > best.s) best = { n, mv, s };
       }
     });
@@ -284,7 +317,7 @@ class Builder {
       const ply = t.num === null ? -1 : plyOf(t.num, t.black);
       const text = () => { this.say(t.raw, para); this.unplaced++; this.dead = true; };
       const done = () => { para = false; afterText = false; };
-      if (depth && this.styled && t.font === this.mainFont && ply === this.tip.ply + 1 && !this.future(i, ply, 3).length === false && para) this.stack = [];
+      if (depth && this.styled && t.font === this.fontAt(t) && ply === this.tip.ply + 1 && !this.future(i, ply, 3).length === false && para) this.stack = [];
       const main = this.isMain(t, this.stack.length);
       if (main && !this.result) {
         const next = this.tip.ply + 1;
@@ -337,6 +370,39 @@ class Builder {
     return false;
   }
 
+  /** After a stop: do the moves in another font carry the game on from (nearly) where it stopped? */
+  otherFont(): Change {
+    if (!this.styled || !this.stopped) return null;
+    const fonts = new Set(this.toks.flatMap((t) => (t.k === 'move' ? [t.font] : [])));
+    let best: Change = null, top = 5;
+    let n: Node = this.tip;
+    for (let back = 0; back < 6 && n.parent; back++, n = n.parent) {
+      for (const font of fonts) {
+        const i = this.toks.findIndex((t) => t.k === 'move' && t.font === font && t.num !== null && plyOf(t.num, t.black) === n.ply + 1 && readings(n.pos, t.m, this.g).length > 0);
+        if (i < 0) continue;
+        const t = this.toks[i] as MoveTok;
+        if (font === this.fontAt(t)) continue;
+        const keep = this.change; this.change = { at: t.at, font };
+        const f = this.future(i, n.ply + 1, 10);
+        const d = Math.max(...readings(n.pos, t.m, this.g).map((m) => 1 + this.depthOf(play(n.pos, m), f))) - back;
+        this.change = keep;
+        if (d > top) { top = d; best = { at: t.at, font }; }
+      }
+    }
+    return best;
+  }
+
+  /** Without a font to go by, a game that ends early shows up as later moves left in the text. */
+  checkEnd(first: number) {
+    if (this.stopped || this.styled) return;
+    let depth = 0, seen: MoveTok | null = null, n = 0;
+    for (const t of this.toks.slice(first)) {
+      if (t.k === 'open') depth++; else if (t.k === 'close') depth = Math.max(0, depth - 1);
+      else if (t.k === 'move' && t.num !== null && !depth && plyOf(t.num, t.black) > this.tip.ply) { n++; seen ??= t; }
+    }
+    if (seen && n >= 3 && this.unplaced >= 3) { this.stopped = true; this.note('stopped', seen, `the game could not be followed past move ${Math.ceil(this.tip.ply / 2)}; the rest is kept as text`); }
+  }
+
   /** Unstyled books often name the alternative before the move played; the longer line is the game. */
   reorder() {
     if (this.styled) return;
@@ -383,19 +449,20 @@ export function convert(pages: PageText[], onProgress?: (done: number, total: nu
 
   const sections = split(ls, glyphs, descriptive, body);
   const pool = ls.flatMap((l) => (l.diagram ? [{ d: l.diagram, page: l.page }] : []));
-  let games: Game[] = [], skipped: Skipped[] = [];
-  // Repeated when the book uses unknown piece marks: each pass learns from the last.
+  const games: Game[] = [];
+  let skipped: Skipped[] = [];
+  // Learn unknown piece marks first, from plain readings only; each pass builds on the last.
   for (let pass = 0; pass < 4; pass++) {
-    games = []; skipped = [];
-    sections.forEach((s, k) => {
-      const r = readSection(ls, s, glyphs, descriptive, body, pool);
-      if (r && 'reason' in r) skipped.push(r); else if (r) games.push(r);
-      if (k % 5 === 0) onProgress?.(k, sections.length);
-    });
     const n = glyphs.learned.size;
+    sections.forEach((x) => readOnce(ls, x, glyphs, descriptive, body, pool, false));
     glyphs.learn();
     if (glyphs.learned.size === n) break;
   }
+  sections.forEach((x, k) => {
+    const r = readSection(ls, x, glyphs, descriptive, body, pool);
+    if (r && 'reason' in r) skipped.push(r); else if (r) games.push(r);
+    if (k % 5 === 0) onProgress?.(k, sections.length);
+  });
   // A puzzle page and its solution page name the same players; the solution is the one that counts.
   const key = (w: string, b: string) => `${w.split(/[\s.]+/).pop()}|${b.split(/[\s.]+/).pop()}`.toLowerCase();
   const got = new Set(games.map((x) => key(x.header.white, x.header.black)));
@@ -488,8 +555,20 @@ function split(ls: Line[], g: Glyphs, descriptive: boolean, body: number): Secti
   return cuts.map((c, k) => ({ from: c.header ? c.header.metaTo : c.line, to: k + 1 < cuts.length ? cuts[k + 1].line : ls.length, header: c.header, start: c.start >= 0 }));
 }
 
-function readSection(ls: Line[], s: Section, g: Glyphs, descriptive: boolean, body: number, pool: Array<{ d: string; page: number }>): Game | Skipped | null {
-  let toks = lex(buildStream(ls, s.from, s.to), ls, descriptive);
+type Pool = Array<{ d: string; page: number }>;
+/** Read a section as printed; if that breaks down, read it again allowing for damaged print. */
+function readSection(ls: Line[], s: Section, g: Glyphs, descriptive: boolean, body: number, pool: Pool): Game | Skipped | null {
+  const a = readOnce(ls, s, g, descriptive, body, pool, false);
+  if (descriptive || (a && 'plies' in a && a.complete && a.unplaced < 4 && a.result !== '*')) return a;
+  const b = readOnce(ls, s, g, descriptive, body, pool, true);
+  if (!b || 'reason' in b) return a;
+  if (!a || 'reason' in a) return s.start ? { ...b, repaired: true } : a;
+  const worth = (x: Game) => x.plies * 1.5 - x.unplaced * 0.5 + (x.complete ? 5 : 0) - x.issues.length;
+  return worth(b) > worth(a) + 3 ? { ...b, repaired: true } : a;
+}
+
+function readOnce(ls: Line[], s: Section, g: Glyphs, descriptive: boolean, body: number, pool: Pool, fuzzy: boolean): Game | Skipped | null {
+  let toks = lex(buildStream(ls, s.from, s.to), ls, descriptive, fuzzy);
   const title = s.header ? `${s.header.white} – ${s.header.black}` : 'Untitled line';
   const page = ls[s.header ? s.header.line : s.from]?.page ?? 0;
   let first = -1, pos = fromFen(START), ply = 1, fen: string | null = null, from = 0;
@@ -528,13 +607,21 @@ function readSection(ls: Line[], s: Section, g: Glyphs, descriptive: boolean, bo
     }
     if (first < 0) return { page, title, reason: ds.length ? 'the printed moves do not fit the diagram' : toks.some((t) => t.k === 'diagram') ? 'the diagram could not be read' : 'starts from a position with no readable diagram' };
   }
-  const b = new Builder(toks, pos, ply, ls, g, first);
+  let b = new Builder(toks, pos, ply, ls, g, first);
   // Text long after the game (next chapter's introduction) is not a comment on its last move.
   const cut = trimEnd(ls, toks, b, body, s);
   if (cut < toks.length) { toks = toks.slice(0, cut); b.toks.length = cut; }
   if (from) b.issues.push({ kind: 'inferred', page, ply, message: `starting position taken from the diagram on page ${from}, the only one the moves fit` });
   b.build(first);
+  const change = b.otherFont();
+  if (change) {
+    const c = new Builder(toks, pos, ply, ls, g, first, change);
+    c.issues.push(...b.issues.filter((x) => x.kind === 'inferred' && x.ply === ply));
+    c.build(first);
+    if (c.tip.ply > b.tip.ply) b = c;
+  }
   b.reorder();
+  b.checkEnd(first);
   if (!b.root.children.length) return { page, title, reason: 'no legal moves found' };
   const main = (): Node[] => { const o: Node[] = []; let n: Node | undefined = b.root.children.find((c) => c.main); while (n) { o.push(n); n = n.children.find((c) => c.main); } return o; };
   const line = main();

@@ -103,13 +103,15 @@ export function play(p: Pos, m: Mv): Pos {
   return { b, white: !p.white, castle: c, ep, half: m.piece === P || m.capture ? 0 : p.half + 1, full: p.full + (p.white ? 0 : 1) };
 }
 
-/** Legal moves; `piece` / `to` narrow the search when they are known. */
-export function legal(p: Pos, piece = 0, to = -1): Mv[] {
+export const isLegal = (p: Pos, m: Mv) => !inCheck(play(p, m), p.white);
+
+/** Legal moves; `piece` / `to` narrow the search when they are known; `unchecked` leaves out the king-safety test. */
+export function legal(p: Pos, piece = 0, to = -1, unchecked = false): Mv[] {
   const out: Mv[] = [], b = p.b, sg = p.white ? 1 : -1;
   const add = (from: number, t: number, pc: number, promo = 0, castle: 0 | 1 | 2 = 0) => {
     if (to >= 0 && t !== to) return;
     const m: Mv = { from, to: t, piece: pc, promo, castle, capture: b[t] !== 0 || (pc === P && t === p.ep) };
-    if (!inCheck(play(p, m), p.white)) out.push(m);
+    if (unchecked || isLegal(p, m)) out.push(m);
   };
   for (let s = 0; s < 64; s++) {
     const pc = b[s] * sg;

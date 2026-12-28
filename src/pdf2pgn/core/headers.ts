@@ -8,7 +8,7 @@ const ELO = '(?:\\s*[([]?\\s?(\\d{4})\\s?[)\\]]?)?';
 const LEAD = '^\\s*(?:(?:Illustrative |Model |Supplemental |Example )?(?:Game|Example|Partie|No\\.?)\\s*#?\\s*\\d+\\s*[:.–-]?\\s*|\\(\\d{1,4}\\)\\s*|\\d{1,4}\\s*[.)]?\\s+|[□■▢○●]\\s*)?';
 const SPACED = new RegExp(`${LEAD}(${NAME})${ELO}\\s*(?:\\s[-–—]\\s?|\\s?[–—]\\s?|\\s[-–—]|\\s+(?:vs?|versus|against|contre|gegen)\\.?\\s+)\\s*(?:[■□]\\s*)?(${NAME})${ELO}(.*)$`, 'u');
 const TIGHT = new RegExp(`${LEAD}(${NAME})${ELO}-(${NAME})${ELO}((?:[,(;[\\s].*)?)$`, 'u');
-const NOT_NAME = /\b(Defen[cs]e|Opening|Gambit|Attack|Variation|System|Chapter|Part|Game|Section|Diagram|Exercise|Solution|Position|Table|Contents|Index|Caro|Nimzo|Ruy|Queen|King|Bishop|Knight|Rook|Pawn|The|This|White|Black|After|With|If|In|Move|Moves|Benoni|Grünfeld|Najdorf|Dragon|Sicilian|French|Catalan|Slav|Published|Page|Edition|Preface|Introduction)\b/;
+const NOT_NAME = /\b(Kt|KtP|QKt|KKt|QB|KB|QR|KR|Qsq|Ksq|PXP|Defen[cs]e|Opening|Gambit|Attack|Variation|System|Chapter|Part|Game|Section|Diagram|Exercise|Solution|Position|Table|Contents|Index|Caro|Nimzo|Ruy|Queen|King|Bishop|Knight|Rook|Pawn|The|This|White|Black|After|With|If|In|Move|Moves|Benoni|Grünfeld|Najdorf|Dragon|Sicilian|French|Catalan|Slav|Published|Page|Edition|Preface|Introduction)\b/;
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 const okName = (n: string) => n.length >= 2 && n.length <= 48 && !NOT_NAME.test(n) && n.split(/\s+/).length <= 6;

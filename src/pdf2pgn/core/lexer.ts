@@ -92,7 +92,7 @@ export function matchMove(s: string, loose: boolean, descriptive: boolean): { m:
 const NUM = /^(\d{1,3})\s?(\.\s?\.\s?\.?\.?|\.\s?…|…|\.\s?[-–—]{1,2}\s|\.|\s\.\.\.?|)\s*/;
 const RESULT = /^(1\s?[-–—:]\s?0|0\s?[-–—:]\s?1|½\s?[-–—:]\s?½|1\/2\s?[-–—:]\s?1\/2)(?![\d–-])/;
 
-export function lex(st: Stream, diagrams: Line[], descriptive: boolean): Tok[] {
+export function lex(st: Stream, diagrams: Line[], descriptive: boolean, fuzzy = false): Tok[] {
   const { text, fonts, fontAt, lineAt } = st, out: Tok[] = [];
   let i = 0, buf = '', bufLine = 0;
   let chain = false, opened = false, firm = false; // firm: the last move belongs to a line, not to prose
@@ -102,7 +102,15 @@ export function lex(st: Stream, diagrams: Line[], descriptive: boolean): Tok[] {
 
   const takeMove = (at: number, start: number, num: number | null, black: boolean, loose: boolean): boolean => {
     const s = text.slice(at, at + 40);
-    const r = matchMove(s, loose, descriptive);
+    let r = matchMove(s, loose && !fuzzy, descriptive);
+    if (fuzzy && !descriptive && (num !== null || (chain && !buf))) {
+      const c = /^[^\s()[\],;]{2,11}/.exec(s)?.[0].replace(/[.!?+#=:'"”’*]+[1l]?$/, '') ?? '';
+      const word = num === null && /^[A-Za-z]?[a-z]{2,}$/.test(c.replace(/[lI]$/, '1')) && !/^[a-h]x[a-h]/.test(c) && !/^[KQRBN][a-h][bdsa]$/.test(c);
+      if (c.length >= 2 && !word && !/^\d+[.…]/.test(c) && /[1-8lISZz&$|£¢O0bdsaA]/.test(c.slice(1)) && !(num !== null && /^[A-Z]?[a-z]{4,}$/.test(c) && !c.includes('x'))) {
+        // Keep the plain reading where it is well formed and complete; the comparison covers both.
+        if (!r || r.len < c.length || !r.m.castle) r = { m: { raw: c, fuzzy: c }, len: c.length, sqAt: c.length - 1 };
+      }
+    }
     if (!r) return false;
     let j = at + r.len;
     const nags: number[] = [];
@@ -120,8 +128,8 @@ export function lex(st: Stream, diagrams: Line[], descriptive: boolean): Tok[] {
     const font = fontOf(at + r.sqAt);
     // Linares-family text fonts print evaluation signs as letters.
     if (/linares/i.test(font)) { const x = /^([a-z])(?![a-z0-9])/i.exec(text.slice(j, j + 2)); if (x) { if (x[1] === 'i') nags.push(18); if (x[1] === 'j') nags.push(19); j++; } }
-    if (/^[a-z0-9]/i.test(text.slice(j, j + 1)) && !/^\d{1,3}\s?\./.test(text.slice(j, j + 5))) return false;
-    if (/^[-–—][a-z\d]/i.test(text.slice(j, j + 2))) return false; // "d5-square", "e7-pawn"
+    if (!r.m.fuzzy && /^[a-z0-9]/i.test(text.slice(j, j + 1)) && !/^\d{1,3}\s?\./.test(text.slice(j, j + 5))) return false;
+    if (!r.m.fuzzy && /^[-–—][a-z\d]/i.test(text.slice(j, j + 2))) return false; // "d5-square", "e7-pawn"
     flush();
     firm = num !== null || opened || (chain && firm);
     out.push({ k: 'move', m: r.m, font, num, black, chained: chain && start === at ? true : num === null && chain, afterOpen: opened, nags, line: lineAt[at], at: start, raw: text.slice(start, j).replace(/\s+/g, ' ') });
@@ -150,8 +158,8 @@ export function lex(st: Stream, diagrams: Line[], descriptive: boolean): Tok[] {
     if (free) {
       const r = RESULT.exec(text.slice(i, i + 12));
       if (r) { flush(); out.push({ k: 'result', s: r[1].replace(/\s/g, '').replace(/[–—:]/g, '-').replace(/½/g, '1/2'), font: fontOf(i), line: lineAt[i] }); i += r[0].length; chain = false; continue; }
-      if (/\d/.test(ch)) {
-        const n = NUM.exec(text.slice(i, i + 14));
+      if (/\d/.test(ch) || (fuzzy && /^[lI|]\s?\.\s?\S/.test(text.slice(i, i + 4)))) {
+        const n = NUM.exec(fuzzy ? text.slice(i, i + 14).replace(/^[lI|]/, '1') : text.slice(i, i + 14));
         if (n && +n[1] > 0) {
           const dots = n[2].replace(/\s/g, ''), black = dots.length >= 2 || dots.includes('…');
           const start = i;

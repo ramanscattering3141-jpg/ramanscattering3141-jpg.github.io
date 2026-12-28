@@ -111,6 +111,18 @@ tests/ecg/       engine behaviour (re-entry, block, filtering, injury currents, 
 tools/ecg-smoke.mjs  headless Chromium crawl of every ECG route (run after npm run build)
 ```
 
+# PDF to PGN (`/pdf2pgn/`)
+
+**Open:** https://ramanscattering3141-jpg.github.io/pdf2pgn/ (after deployment), or locally `npm run dev` and http://localhost:5173/pdf2pgn/
+
+Upload a chess book in PDF and download its games as one PGN file with comments and variations. It is separate from the chess book reader below. Everything runs in the browser; the PDF is not uploaded.
+
+How it works: `src/pdf2pgn/pdf.ts` reads the text of every page with its fonts (pages without text go through OCR). `core/layout.ts` puts columns and paragraphs in order, `core/lexer.ts` finds the moves, and `core/convert.ts` plays them out on a board to separate the game from the variations and the prose. Diagrams set in a chess font are compared with the positions reached. Problems are listed per game with the page number. Text that cannot be followed is kept as a comment and the game is marked incomplete.
+
+Limits: scans need checking, above all those with figurine pieces. Diagrams that are pictures are not read, so puzzles that depend on them are left out. Old descriptive notation (P-K4) works only when the text is clean.
+
+Tests: `npx vitest run tests/pdf2pgn`.
+
 # Chess Book Reader (`/chess/`)
 
 **Open:** https://ramanscattering3141-jpg.github.io/chess/ (after deployment) · locally `npm run dev` → http://localhost:5173/chess/

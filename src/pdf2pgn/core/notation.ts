@@ -1,5 +1,6 @@
 // Printed move -> legal moves it can mean. Nothing here guesses: every function returns all legal
 // readings and the parser decides between them by what the following moves allow.
+import { fuzzyReadings } from './fuzzy';
 import { B, K, LETTERS, N, P, Q, R, legal, sq, type Mv, type Pos } from './board';
 
 /** A move as printed. `glyph` is whatever stands where a piece letter would: "N", "♘", "¤", "tt:J", "S". */
@@ -11,6 +12,8 @@ export interface Printed {
   to?: string;
   promo?: string;
   capture?: boolean;
+  /** Damaged print: compared with every legal move instead of being parsed. */
+  fuzzy?: string;
   desc?: { piece: string; from?: string; target: string; capture: boolean; promo?: string; check: boolean };
 }
 
@@ -58,6 +61,7 @@ export function detectLang(counts: Map<string, number>): string {
 }
 
 export function readings(pos: Pos, m: Printed, g: Glyphs): Mv[] {
+  if (m.fuzzy) return fuzzyReadings(pos, m.fuzzy, g).map((x) => x.mv);
   if (m.desc) return descriptive(pos, m.desc);
   if (m.castle) return legal(pos, K).filter((x) => x.castle === m.castle);
   const to = sq(m.to!);
@@ -129,7 +133,7 @@ export const fixDigit = (c: string) => SWAP[c] ?? c;
 
 /** Legal moves one slip away from an illegal printed move (scanner or typesetting errors). */
 export function nearMisses(pos: Pos, m: Printed, g: Glyphs): Mv[] {
-  if (m.desc || !m.to) return [];
+  if (m.desc || m.fuzzy || !m.to) return [];
   const piece = m.glyph ? g.get(m.glyph) : P;
   const lookalikeF: Record<string, string> = { a: 'e', b: 'h', c: 'e', d: 'a', e: 'c', f: 't', g: 'q', h: 'b' };
   const lookalikeR: Record<string, string> = { 1: '7', 2: '7', 3: '8', 4: '1', 5: '6', 6: '5', 7: '1', 8: '3' };
