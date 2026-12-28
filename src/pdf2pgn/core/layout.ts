@@ -88,6 +88,9 @@ function toLines(fr: Frag[], page: number): Line[] {
   });
 }
 
+/** Rough width of a line's first word: a line may end early only because the next word did not fit. */
+const firstWord = (l: Line) => (l.x1 - l.x0) * (/^\S*/.exec(l.text)![0].length / Math.max(1, l.text.length));
+
 /** Mark paragraph starts inside one column. */
 function paragraphs(ls: Line[], colRight: number) {
   if (!ls.length) return;
@@ -101,14 +104,26 @@ function paragraphs(ls: Line[], colRight: number) {
     if (l.diagram !== undefined || p?.diagram !== undefined) { l.para = true; return; }
     if (!p) { l.para = l.x0 > left + l.size * 0.7; return; }
     l.para = (l.x0 > left + l.size * 0.7 && l.x0 - p.x0 > l.size * 0.5) || l.y - p.y > lead * 1.45
-      || p.x1 < colRight - (colRight - left) * 0.16 || Math.abs(l.size - p.size) > 1.2;
+      || (p.x1 < colRight - (colRight - left) * 0.16 && p.x1 + firstWord(l) + l.size * 0.25 < colRight) || Math.abs(l.size - p.size) > 1.2;
   });
 }
 
-export function pageLines(p: PageText): Line[] {
+/** Gutter used by most pages of the book, for pages too short to show their own. */
+export function bookGutter(pages: PageText[]): number | null {
+  const all = pages.map((p) => gutter(fragments({ ...p, items: p.items.filter((i) => !isChessFont(i.font)) })));
+  const found = all.filter((g): g is number => g !== null).sort((a, b) => a - b);
+  return found.length >= 3 && found.length > pages.length * 0.5 ? found[found.length >> 1] : null;
+}
+
+export function pageLines(p: PageText, usual: number | null = null): Line[] {
   const fr = [...fragments({ ...p, items: p.items.filter((i) => !isChessFont(i.font)) }), ...diagrams(p)];
   if (!fr.length) return [];
-  const g = gutter(fr);
+  let g = gutter(fr);
+  if (g === null && usual !== null) {
+    const text = fr.filter((f) => f.diagram === undefined);
+    const left = text.filter((f) => f.x1 <= usual + 2).length, over = text.filter((f) => f.x0 < usual - 2 && f.x1 > usual + 2).length;
+    if (left >= 2 && text.length - left - over >= 2 && over <= text.length * 0.25) g = usual;
+  }
   const right = Math.max(...fr.map((f) => f.x1));
   if (g === null) { const l = toLines(fr, p.page); paragraphs(l, right); return l; }
   // Lines that cross the gutter split the page into bands; columns are read band by band.

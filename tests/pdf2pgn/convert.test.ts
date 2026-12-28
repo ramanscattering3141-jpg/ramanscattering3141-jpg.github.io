@@ -80,6 +80,23 @@ describe('books in a single font', () => {
   });
 });
 
+describe('comment placement', () => {
+  const g = (pages: string[][]) => writeGame(convert(pages.map((l, i) => page(i + 1, l))).games[0], { comments: true, variations: true });
+  const head = ['*01.02 Smith – Jones*', 'London 1922 [W] (D)', '*1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.0-0 Be7 6.Re1 b5 7.Bb3 d6 8.c3 0-0*'];
+  it('reads chapter-style game numbers and leaves markers out of the event', () => {
+    const out = g([[...head, '*1-0*']]);
+    expect(out).toContain('[White "Smith"]'); expect(out).toMatch(/\[Event "London"\]/);
+  });
+  it('puts each comment on the move it follows', () => {
+    expect(body(g([[...head, '¶A quiet move that prepares the advance in the centre.', '*9.h3*', '¶White stops the pin on the knight.', '*9...Na5 10.Bc2 c5 1-0*']])))
+      .toContain('O-O {A quiet move that prepares the advance in the centre.} 9. h3 {White stops the pin on the knight.} 9... Na5 10. Bc2 c5 1-0');
+  });
+  it('keeps a side line together over a page break', () => {
+    expect(body(g([[...head, '*9.h3*', '¶Also possible was 9.d4 Bg4 10.Be3 exd4 with a sharp'], ['position.', '*9...Na5 10.Bc2 c5 1-0*']])))
+      .toContain('9. h3 ({Also possible was} 9. d4 Bg4 10. Be3 exd4 {with a sharp position.}) 9... Na5');
+  });
+});
+
 describe('honesty about damage', () => {
   it('reports a repaired move', () => {
     const r = convert([page(1, ['A. Smith – B. Jones, London 1922', '*1.e4 e5 2.Nf3 Nc6 3.Bb6 a6 4.Ba4 Nf6 5.0-0 Be7 6.Re1 b5 7.Bb3 1-0*'])]);

@@ -5,7 +5,7 @@ const PARTICLE = '(?:van|von|der|den|de|del|della|di|da|la|le|el|al|ter|ten|zu|b
 const W = "(?:[A-ZÀ-ÖØ-Þ](?!\\s?\\d)[\\p{L}'’.]*(?:-[\\p{L}'’.]+)?)";
 const NAME = `(?:${W}|NN|N\\.N\\.)(?:(?:\\s+|,\\s?|(?<=\\.))(?:${W}|${PARTICLE}|Jr\\.?|[IVX]+))*`;
 const ELO = '(?:\\s*[([]?\\s?(\\d{4})\\s?[)\\]]?)?';
-const LEAD = '^\\s*(?:(?:Illustrative |Model |Supplemental |Example )?(?:Game|Example|Partie|No\\.?)\\s*#?\\s*\\d+\\s*[:.–-]?\\s*|\\(\\d{1,4}\\)\\s*|\\d{1,4}\\s*[.)]?\\s+|[□■▢○●]\\s*)?';
+const LEAD = '^\\s*(?:(?:Illustrative |Model |Supplemental |Example )?(?:Game|Example|Partie|No\\.?)\\s*#?\\s*\\d+\\s*[:.–-]?\\s*|\\(\\d{1,4}\\)\\s*|\\d{1,3}[.-]\\d{1,3}[.)]?\\s+|\\d{1,4}\\s*[.)]?\\s+|[□■▢○●]\\s*)?';
 const SPACED = new RegExp(`${LEAD}(${NAME})${ELO}\\s*(?:\\s[-–—]\\s?|\\s?[–—]\\s?|\\s[-–—]|\\s+(?:vs?|versus|against|contre|gegen)\\.?\\s+)\\s*(?:[■□]\\s*)?(${NAME})${ELO}(.*)$`, 'u');
 const TIGHT = new RegExp(`${LEAD}(${NAME})${ELO}-(${NAME})${ELO}((?:[,(;[\\s].*)?)$`, 'u');
 const NOT_NAME = /\b(Kt|KtP|QKt|KKt|QB|KB|QR|KR|Qsq|Ksq|PXP|Defen[cs]e|Opening|Gambit|Attack|Variation|System|Chapter|Part|Game|Section|Diagram|Exercise|Solution|Position|Table|Contents|Index|Caro|Nimzo|Ruy|Queen|King|Bishop|Knight|Rook|Pawn|The|This|White|Black|After|With|If|In|Move|Moves|Benoni|Grünfeld|Najdorf|Dragon|Sicilian|French|Catalan|Slav|Published|Page|Edition|Preface|Introduction)\b/;
@@ -49,7 +49,7 @@ const OPENING = /\b(Defen[cs]e|Opening|Gambit|Game|Lopez|López|Attack|Variation
 
 /** Read event, place, date, round, ECO and opening from a header line. Returns false if it is prose. */
 export function meta(line: string, h: Header): boolean {
-  let t = line.trim();
+  let t = line.replace(/\s*(?:\[[WB]\]|\(D\))(?=\s|$)/g, '').trim(); // side to move, diagram marker
   if (!t) return true;
   let used = false;
   const eco = /[([]?\b([A-E]\d\d)(?:\/[A-E]?\d\d)?\b[)\]]?/.exec(t);

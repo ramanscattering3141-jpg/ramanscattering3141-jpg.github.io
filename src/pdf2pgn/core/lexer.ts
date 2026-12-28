@@ -43,8 +43,11 @@ export function buildStream(ls: Line[], from: number, to: number): Stream {
   for (let i = from; i < to; i++) {
     const l = ls[i];
     if (l.diagram !== undefined) { put('\n\u0001\n', '', i); tail = '\n'; continue; }
-    if (l.para) put('\n', '', i);
-    else if (/[a-z]-$/.test(tail) && /^\s*[a-z]/.test(l.text) && !/^\s*[a-h][1-8]/.test(l.text)) {
+    // A line that starts in lower case after an unfinished sentence goes on with it, whatever the spacing says.
+    const runsOn = /^[a-z]{3,}/.test(l.text) && /[a-z\d,+#]$/i.test(tail) && ls[i - 1]?.diagram === undefined;
+    if (l.para && !runsOn) put('\n', '', i);
+    else if (/(?:^|[^a-z])[a-h]-$/i.test(tail) && /^file|^rank|^pawn/.test(l.text)) { /* "c-" + "file" */ }
+    else if (/[a-z]-$/.test(tail) && !/(?:^|[^a-z])[a-h]-$/i.test(tail) && /^\s*[a-z]/.test(l.text) && !/^\s*[a-h][1-8]/.test(l.text)) {
       // Word broken at the line end.
       parts[parts.length - 1] = parts[parts.length - 1].slice(0, -1); f.pop(); li.pop();
     } else if (tail && !/\s$/.test(tail)) put(' ', '', i);

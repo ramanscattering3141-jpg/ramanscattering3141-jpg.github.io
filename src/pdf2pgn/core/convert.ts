@@ -1,7 +1,7 @@
 // Text of a chess book -> games. Every move is played on a board; a move that is not legal where it
 // stands is repaired only when the moves after it prove the repair, and is reported either way.
 import { START, fromFen, legal, placement, plausible, play, san, toFen, type Mv, type Pos } from './board';
-import { dropCoordinates, pageLines, stripFurniture, type Line, type PageText } from './layout';
+import { bookGutter, dropCoordinates, pageLines, stripFurniture, type Line, type PageText } from './layout';
 import { buildStream, lex, matchMove, type MoveTok, type Tok } from './lexer';
 import { Glyphs, detectLang, nearMisses, readings } from './notation';
 import { fuzzyReadings } from './fuzzy';
@@ -428,7 +428,8 @@ interface Section { from: number; to: number; header: (Header & { line: number; 
 const startRe = /^\s*(?:1|l|I)\s?[.:]?\s?(?!\.|…|\s*\.\.)/;
 
 export function convert(pages: PageText[], onProgress?: (done: number, total: number) => void): Conversion {
-  const perPage = stripFurniture(pages.map(pageLines), pages.map((p) => p.height)).map(dropCoordinates);
+  const usual = bookGutter(pages);
+  const perPage = stripFurniture(pages.map((p) => pageLines(p, usual)), pages.map((p) => p.height)).map(dropCoordinates);
   const ls = perPage.flat();
   const emptyPages = pages.filter((p, i) => !perPage[i].some((l) => l.text.trim() || l.diagram)).map((p) => p.page);
 
@@ -574,7 +575,7 @@ function readOnce(ls: Line[], s: Section, g: Glyphs, descriptive: boolean, body:
   let first = -1, pos = fromFen(START), ply = 1, fen: string | null = null, from = 0;
   if (s.start) {
     first = toks.findIndex((t) => t.k === 'move' && t.num === 1 && !t.black && readings(pos, t.m, g).length > 0);
-    if (first < 0) return null;
+    if (first < 0) return s.header ? { page, title, reason: 'no legal moves found' } : null;
   } else {
     // Starting position: the diagram that the first game move fits.
     const mv = toks.map((t, i) => ({ t, i })).filter((x): x is { t: MoveTok; i: number } => x.t.k === 'move' && x.t.num !== null).slice(0, 6);
